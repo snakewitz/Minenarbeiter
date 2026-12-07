@@ -24,6 +24,7 @@
     </div>
     <div class="row small"><span class="label">Tiefe</span><span id="depth">0 m</span></div>
     <div class="row small"><span class="label">Zone</span><span id="zone">Oberfläche</span></div>
+    <div class="row small"><span class="label">Neue Mine</span><span id="maptimer">15:00</span></div>
     <div class="row small"><span class="label">Werkzeug</span><span id="pickname"></span></div>
     <div class="row small"><span class="label">Heiltränke</span><span id="potions">0</span>&nbsp;<span class="keyhint">[Q]</span></div>
     <div id="invlist"></div>
@@ -60,6 +61,17 @@
     <div class="shopfoot">
       <button id="resetGame" class="danger">Neues Spiel</button>
     </div>
+  </div>
+</div>
+
+<div id="elev" class="hidden">
+  <div class="elevbox">
+    <div class="shophead">
+      <h1>🛗 Minenaufzug</h1>
+      <button id="closeElev" title="Schließen (Esc)">✕</button>
+    </div>
+    <p class="elevhint">Jede Zone, die du erreichst, schaltet eine Station frei.</p>
+    <div id="elevList"></div>
   </div>
 </div>
 

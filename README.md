@@ -25,6 +25,14 @@ um noch härteres Gestein zu durchbrechen.
 | Magmatiefen | Magma-Spitzhacke | Rubin, Sternenerz |
 | Erdkern | Dampfbohrer | Mondstein, Kernkristall |
 
+## Minenaufzug
+Ganz rechts steht ein Förderturm. Jede Zone, die du erreichst, schaltet dort eine Station frei,
+zu der du dich runter- (oder wieder hoch-)fahren lassen kannst. Taste **E** am Aufzug.
+
+## Neue Mine alle 15 Minuten
+Die Karte formt sich alle 15 Minuten neu (neue Gänge, Erze und Fallen). Geld, Ausrüstung,
+Erze in der Tasche und freigeschaltete Aufzug-Stationen bleiben erhalten.
+
 ## Fallen
 - **Giftgas** – versteckt im Gestein (leicht grünlich), giftige Wolke
 - **Steinschlag** – rissiges Gestein, Felsbrocken fallen herab

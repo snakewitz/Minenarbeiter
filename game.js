@@ -13,6 +13,9 @@ const CHPX = CH * CELL;  // Chunkgröße in Pixeln
 const CW = Math.ceil(W / CH), CHN = Math.ceil(H / CH);
 const HUT_X = Math.floor(W / 2); // Zelle der Hütte
 const SAVE_KEY = 'minenarbeiter_save_v1';
+const MAP_RESET_MS = 15 * 60 * 1000; // Mine formt sich alle 15 Minuten neu
+const SHAFT_X0 = W - 10, SHAFT_X1 = W - 4; // Aufzugschacht ganz rechts (Zellen)
+const SHAFTB = 11; // Grundwert für Schacht/Plattform (nur Optik, Material ist FOUND)
 
 // ---------- Materialien ----------
 const AIR = 0, BEDROCK = 8, FOUND = 9; // FOUND = Fundament unter dem Laden
@@ -171,9 +174,11 @@ const ZROCK = [], ZBACK = [];
 for (let i = 1; i <= NZ; i++) { ZROCK[i] = hex(ZONES[i].rock); ZBACK[i] = hex(ZONES[i].back); }
 ZROCK[BEDROCK] = hex('#2a2430'); ZBACK[BEDROCK] = hex('#141018');
 ZROCK[FOUND] = hex('#b0a294'); ZBACK[FOUND] = hex('#4d3226');
+ZROCK[SHAFTB] = hex('#9aa0ae'); ZBACK[SHAFTB] = hex('#2c2e38');
 const ORECOL = {}; for (const id of ORE_IDS) ORECOL[id] = hex(ORES[id].color);
 const GRASS = hex('#6cc24a'), GRASS2 = hex('#4e9e38');
 const GASDOT = hex('#9be36a'), TNTDOT = hex('#e63c28');
+const SHAFTCOL = hex('#2c2e38'), SHAFTWALL = hex('#4a4d5a'), RAILCOL = hex('#9aa0ae'), BEAMCOL = hex('#7a5232');
 
 // ---------- Welt ----------
 let seed = 12345;
@@ -192,6 +197,8 @@ function generateWorld() {
     let h = SURF + (fbm(x * 0.025, 0.5, seed) - 0.5) * 18;
     const d = Math.abs(x - HUT_X);
     if (d < 22) { const t = Math.max(0, (d - 12) / 10); h = SURF + (h - SURF) * t; }
+    const de = SHAFT_X0 - 18 - x;
+    if (de < 10) { const t = Math.max(0, de / 10); h = SURF + (h - SURF) * t; }
     surfY[x] = h;
     surfC[x] = Math.ceil(h);
   }
@@ -266,7 +273,29 @@ function buildFoundation() {
   }
 }
 
+// Haltestellen: 0 = Oberfläche, danach je eine pro Zone ab Zone 2
+function stopFloor(z) { return z <= 1 ? SURF : zoneTop(z) + 16; }
+const STOPS = []; for (let z = 1; z <= NZ; z++) STOPS.push(z);
+function buildElevator() {
+  for (let y = SURF; y < H - 5; y++) for (let x = SHAFT_X0; x <= SHAFT_X1; x++) {
+    const i = y * W + x; mat[i] = FOUND; base[i] = SHAFTB; trap[i] = 0;
+  }
+  for (let z = 2; z <= NZ; z++) {
+    const fl = stopFloor(z);
+    for (let x = SHAFT_X0 - 14; x < SHAFT_X0; x++) {
+      for (let y = fl - 6; y < fl; y++) { const i = y * W + x; mat[i] = AIR; trap[i] = 0; if (base[i] === BEDROCK) base[i] = z; }
+      for (let y = fl; y < fl + 2; y++) { const i = y * W + x; mat[i] = FOUND; base[i] = SHAFTB; trap[i] = 0; }
+    }
+  }
+}
+function inStation(cx, cy) {
+  if (cx < SHAFT_X0 - 15 || cx > SHAFT_X1) return false;
+  for (let z = 2; z <= NZ; z++) { const fl = stopFloor(z); if (cy >= fl - 7 && cy <= fl + 2) return true; }
+  return false;
+}
+
 function generateTraps() {
+  trap.fill(0);
   const rnd = mulberry32(seed ^ 0x5eed);
   spikes = [];
   for (let z = 1; z <= NZ; z++) {
@@ -285,7 +314,7 @@ function generateTraps() {
           if (xx < 1 || xx >= W - 1 || yy >= H) continue;
           if ((xx + 0.5 - x) ** 2 + (yy + 0.5 - y) ** 2 > rad * rad) continue;
           const ii = yy * W + xx;
-          if (mat[ii] !== AIR && mat[ii] < 10 && mat[ii] === base[ii]) trap[ii] = type;
+          if (mat[ii] !== AIR && mat[ii] < 10 && mat[ii] === base[ii] && !inStation(xx, yy)) trap[ii] = type;
         }
     }
     // Stachelfallen auf natürlichen Höhlenböden
@@ -303,7 +332,7 @@ function generateTraps() {
       for (let dx = 0; dx < len; dx++) {
         const xx = x + dx;
         if (xx >= W - 1 || solidCell(xx, found) || !solidCell(xx, found + 1)) break;
-        spikes.push({ cx: xx, cy: found });
+        if (!inStation(xx, found)) spikes.push({ cx: xx, cy: found });
       }
     }
   }
@@ -383,7 +412,20 @@ function renderChunk(cx, cy) {
         let sh = 0.82 + t1 * 0.32 + (t2 - 0.5) * 0.1;
         // Schichtungen
         if (bz !== 1 && bz !== BEDROCK && bz !== FOUND) sh += Math.sin(py * 0.11 + t1 * 6 + px * 0.01) * 0.05;
-        if (bz === FOUND) {
+        if (bz === SHAFTB) {
+          const lxs = px - SHAFT_X0 * CELL, W2 = (SHAFT_X1 - SHAFT_X0 + 1) * CELL;
+          if (lxs >= 0) {
+            // Schacht: dunkles Metall, Schienen, Holzbalken
+            col = SHAFTCOL; sh = 0.85 + t1 * 0.2;
+            if (lxs < 3 || lxs >= W2 - 3) { col = SHAFTWALL; sh = 0.9 + t2 * 0.1; }
+            else if ((lxs >= 8 && lxs < 11) || (lxs >= W2 - 11 && lxs < W2 - 8)) { col = RAILCOL; sh = 0.9 + ((py >> 2) & 1) * 0.1; }
+            else if (py % 36 < 5) { col = BEAMCOL; sh = 0.8 + t1 * 0.3; }
+          } else {
+            // Plattform: Metallgitter
+            col = RAILCOL; sh = ((px >> 1) + (py >> 1)) % 3 === 0 ? 0.55 : 0.9 + t2 * 0.1;
+            if (py % 12 === 0) sh *= 0.6;
+          }
+        } else if (bz === FOUND) {
           const row = Math.floor(py / 5), off = (row & 1) * 6;
           const bxx = (px + off) % 12, byy = py % 5;
           sh = 0.86 + hash2(Math.floor((px + off) / 12), row, 9) * 0.28 + (t2 - 0.5) * 0.08;
@@ -488,11 +530,13 @@ const keys = {};
 const mouse = { x: 0, y: 0, down: false };
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
-  if (k === 'escape') { closeShop(); return; }
+  if (k === 'escape') { closeShop(); closeElevator(); return; }
+  if (elevOpen) { if (k === 'e') closeElevator(); return; }
   if (shopOpen) { if (k === 'e') closeShop(); return; }
+  if (ride) return;
   keys[k] = true;
   if (k === ' ') e.preventDefault();
-  if (k === 'e') tryOpenShop();
+  if (k === 'e') { if (nearElevator() >= 0) openElevator(); else tryOpenShop(); }
   if (k === 'h') startHome();
   if (k === 'q') drinkPotion();
 });
@@ -581,7 +625,7 @@ const dig = { key: -1, progress: 0, need: 1, hx: 0, hy: 0, active: false, blocke
 
 function updateDig(dt) {
   dig.active = false;
-  if (!mouse.down || shopOpen) { dig.key = -1; dig.progress = 0; return; }
+  if (!mouse.down || menuOpen()) { dig.key = -1; dig.progress = 0; return; }
   const cxp = P.x + P.w / 2, cyp = P.y + P.h * 0.4;
   const mx = cam.x + mouse.x / scale, my = cam.y + mouse.y / scale;
   let dx = mx - cxp, dy = my - cyp; const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
@@ -603,7 +647,7 @@ function updateDig(dt) {
     P.swing += dt * 6;
     if (dig.blockedMsg <= 0) {
       if (m === BEDROCK) toast('Das Grundgestein ist unzerstörbar.');
-      else if (m === FOUND) toast('Das Fundament des Ladens ist unzerstörbar.');
+      else if (m === FOUND) toast(baseAt(hit.cx, hit.cy) === SHAFTB ? 'Der Aufzugschacht ist unzerstörbar.' : 'Das Fundament des Ladens ist unzerstörbar.');
       else {
         const need = PICKS.find(p => p.tier >= tier);
         toast(`Zu hart! Du brauchst: ${need.name}`);
@@ -682,7 +726,7 @@ function digAt(wx, wy, pick, fx = wx, fy = wy) {
 // ---------- Fallen ----------
 const gasClouds = [], boulders = [], bombs = [];
 let hurtFlash = 0, dotAcc = 0;
-function zoneAtCell(cx, cy) { let z = baseAt(cx, cy); if (z === BEDROCK) z = NZ; if (z === FOUND) z = 1; return z; }
+function zoneAtCell(cx, cy) { let z = baseAt(cx, cy); if (z === BEDROCK) z = NZ; if (!ZONES[z]) z = 1; return z; }
 function clearTrapCluster(cx, cy, type) {
   const stack = [[cx, cy]]; let n = 0;
   while (stack.length && n < 400) {
@@ -868,7 +912,7 @@ function floatText(x, y, t, color) { texts.push({ x, y, t, color, life: 1.4 }); 
 // ---------- Heimkehr ----------
 let homeT = -1;
 function startHome() {
-  if (homeT >= 0) return;
+  if (homeT >= 0 || ride) return;
   if (P.y < (SURF + 2) * CELL) { toast('Du bist schon an der Oberfläche.'); return; }
   homeT = 0;
 }
@@ -926,9 +970,14 @@ function updateDepthHUD() {
   const depth = Math.max(0, (cy - SURF) * 0.5);
   document.getElementById('depth').textContent = fmt(depth) + ' m';
   let z = 0;
-  if (cy > surfC[Math.floor((P.x + P.w / 2) / CELL)] + 1) z = baseAt(Math.floor((P.x + P.w / 2) / CELL), cy);
+  const zx = Math.min(SHAFT_X0 - 2, Math.floor((P.x + P.w / 2) / CELL));
+  if (cy > surfC[zx] + 1) z = baseAt(zx, cy - 1);
   if (z === BEDROCK) z = NZ;
-  if (z === FOUND) z = 0;
+  if (!ZONES[z]) z = 0;
+  if (z > (S.maxZone || 1)) {
+    S.maxZone = z;
+    if (z >= 2) setTimeout(() => toast(`🛗 Neue Aufzug-Station freigeschaltet: ${ZONES[z].name}`), 1800);
+  }
   if (z !== curZone) {
     curZone = z;
     document.getElementById('zone').textContent = z ? ZONES[z].name : 'Oberfläche';
@@ -1141,6 +1190,7 @@ document.getElementById('sellAll').onclick = () => {
   updateHUD(); renderShop(); save();
 };
 document.getElementById('closeShop').onclick = closeShop;
+document.getElementById('closeElev').onclick = closeElevator;
 document.getElementById('resetGame').onclick = () => {
   if (!confirm('Wirklich ein neues Spiel starten? Dein Fortschritt geht verloren.')) return;
   localStorage.removeItem(SAVE_KEY);
@@ -1171,7 +1221,7 @@ const trees = [];
 (function () {
   const r = mulberry32(99);
   for (let x = 6; x < W - 6; x += 5 + Math.floor(r() * 9)) {
-    if (Math.abs(x - HUT_X) < 16) continue;
+    if (Math.abs(x - HUT_X) < 16 || x > SHAFT_X0 - 20) continue;
     trees.push({ x, h: 26 + r() * 26, t: r() < 0.35 ? 'pine' : 'round', c: r() });
   }
 })();
@@ -1259,7 +1309,7 @@ function drawHut() {
   ctx.fillStyle = '#555'; ctx.fillRect(x + 36, y - 10, 16, 8);
   ctx.fillStyle = '#e8873a'; ctx.beginPath(); ctx.arc(x + 40, y - 10, 3, 0, 7); ctx.arc(x + 46, y - 11, 3, 0, 7); ctx.fill();
   ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(x + 39, y - 1, 2, 0, 7); ctx.arc(x + 49, y - 1, 2, 0, 7); ctx.fill();
-  if (nearHut() && !shopOpen) {
+  if (nearHut() && !menuOpen()) {
     const by = y - 70 + Math.sin(time * 4) * 2;
     ctx.fillStyle = 'rgba(40,26,30,0.85)'; roundRect(x - 22, by - 9, 44, 13, 4); ctx.fill();
     ctx.fillStyle = '#ffd77a'; ctx.font = 'bold 8px Trebuchet MS'; ctx.fillText('[E] Laden', x, by);
@@ -1292,7 +1342,7 @@ function drawPlayer() {
   ctx.fillStyle = '#fff6c0'; ctx.fillRect(f > 0 ? 3 : -5, -20, 2, 2);
   // Spitzhacke
   const tool = PICKS[S.pick];
-  const digging = dig.active || (mouse.down && !shopOpen);
+  const digging = !ride && (dig.active || (mouse.down && !menuOpen()));
   let ang;
   if (tool.drill) {
     if (digging) ang = Math.atan2(dig.dy || 0, dig.dx || f) + (dig.active ? (Math.random() - 0.5) * 0.08 : 0);
@@ -1352,6 +1402,14 @@ function drawLighting(viewW, viewH) {
   const g = l.createRadialGradient(sx, sy, R * 0.1, sx, sy, R);
   g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.55, 'rgba(0,0,0,0.85)'); g.addColorStop(1, 'rgba(0,0,0,0)');
   l.fillStyle = g; l.beginPath(); l.arc(sx, sy, R, 0, 7); l.fill();
+  for (let z = 2; z <= NZ; z++) {
+    const wx = (SHAFT_X0 - 7) * CELL, wy = (stopFloor(z) - 4) * CELL;
+    const lx = (wx - cam.x) * scale, ly = (wy - cam.y) * scale, LR = 70 * scale;
+    if (ly < -LR || ly > lc.height + LR) continue;
+    const gl = l.createRadialGradient(lx, ly, 0, lx, ly, LR);
+    gl.addColorStop(0, 'rgba(0,0,0,0.9)'); gl.addColorStop(1, 'rgba(0,0,0,0)');
+    l.fillStyle = gl; l.beginPath(); l.arc(lx, ly, LR, 0, 7); l.fill();
+  }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(lc, 0, 0);
   // warmer Schein
@@ -1387,10 +1445,12 @@ function render() {
   if (chunkCache.size > 220) pruneCache();
 
   drawHut();
+  drawElevator(viewH);
   drawTrees();
   drawSpikes(viewW, viewH);
   drawBoulders();
   drawPlayer();
+  drawCageFront();
   // Partikel
   for (const p of particles) {
     const a = Math.min(1, p.life / p.max * 2);
@@ -1475,17 +1535,175 @@ function pruneCache() {
   for (let i = 0; i < arr.length - 160; i++) chunkCache.delete(arr[i][0]);
 }
 
+// ---------- Karte neu formen ----------
+function zoneForDepthCells(cy) { let z = 1; for (let k = 1; k <= NZ; k++) if (cy >= zoneTop(k)) z = k; return z; }
+function buildMap() {
+  generateWorld();
+  buildFoundation();
+  buildElevator();
+  generateTraps();
+}
+let mapWarn = 0;
+function updateMapTimer() {
+  const rem = Math.max(0, MAP_RESET_MS - (Date.now() - S.mapStart));
+  const sec = Math.ceil(rem / 1000);
+  const el = document.getElementById('maptimer');
+  el.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  el.classList.toggle('soon', sec <= 60);
+  if (sec <= 60 && mapWarn < 1) { mapWarn = 1; toast('⏳ In 1 Minute formt sich die Mine neu!'); }
+  if (sec <= 10 && mapWarn < 2) { mapWarn = 2; toast('⏳ Noch 10 Sekunden – die Erde bebt!'); }
+  if (sec <= 10) shake = Math.max(shake, 0.8);
+  if (rem <= 0) resetMap();
+}
+function resetMap() {
+  seed = (Math.random() * 1e9) | 0;
+  closeShop(); closeElevator();
+  buildMap();
+  dug.fill(0);
+  S.trapsDone = []; S.mapStart = Date.now(); mapWarn = 0;
+  chunkCache.clear();
+  gasClouds.length = 0; boulders.length = 0; bombs.length = 0; explosions.length = 0; particles.length = 0;
+  ride = null; homeT = -1; elevStop = 1;
+  spawnAtHut();
+  cam.y = P.y - canvas.height / scale / 2;
+  banner('Die Mine hat sich neu geformt!', 'Neue Gänge, neue Erze – deine Ausrüstung bleibt.');
+  save();
+}
+
+// ---------- Minenaufzug ----------
+const SHAFT_CX = (SHAFT_X0 + SHAFT_X1 + 1) / 2 * CELL;
+let elevOpen = false, ride = null, elevStop = 1, wheelAngle = 0, cageY = SURF * CELL;
+function menuOpen() { return shopOpen || elevOpen; }
+function nearElevator() {
+  const feet = P.y + P.h;
+  if (P.x + P.w < (SHAFT_X0 - 8) * CELL || P.x > SHAFT_X0 * CELL + 2) return -1;
+  for (const z of STOPS) if (Math.abs(feet - stopFloor(z) * CELL) < 10) return z;
+  return -1;
+}
+function stopName(z) { return z <= 1 ? 'Oberfläche' : ZONES[z].name; }
+function openElevator() {
+  const here = nearElevator();
+  if (here < 0) return;
+  elevOpen = true; mouse.down = false;
+  for (const k in keys) keys[k] = false;
+  const list = document.getElementById('elevList');
+  list.innerHTML = STOPS.map(z => {
+    const unlocked = z <= 1 || z <= (S.maxZone || 1);
+    const depth = Math.round((stopFloor(z) - SURF) * 0.5);
+    const color = z <= 1 ? '#6cc24a' : ZONES[z].rock;
+    let right;
+    if (z === here) right = '<span class="tag eq">Du bist hier</span>';
+    else if (unlocked) right = `<button data-stop="${z}">${z < here ? '▲ Hochfahren' : '▼ Runterfahren'}</button>`;
+    else right = `<span class="tag lock">🔒 Erreiche zuerst diese Zone</span>`;
+    return `<div class="stop ${unlocked ? '' : 'locked'} ${z === here ? 'here' : ''}">
+      <span class="swatch" style="background:${color}"></span>
+      <div class="sinfo"><b>${stopName(z)}</b><small>${depth} m Tiefe</small></div>
+      ${right}
+    </div>`;
+  }).join('');
+  list.querySelectorAll('button[data-stop]').forEach(b => b.onclick = () => startRide(+b.dataset.stop));
+  document.getElementById('elev').classList.remove('hidden');
+}
+function closeElevator() {
+  if (!elevOpen) return;
+  elevOpen = false; document.getElementById('elev').classList.add('hidden');
+}
+function startRide(z) {
+  closeElevator();
+  const from = nearElevator();
+  const y0 = stopFloor(from < 0 ? elevStop : from) * CELL, y1 = stopFloor(z) * CELL;
+  ride = { y0, y1, t: 0, dur: 1.6 + Math.abs(y1 - y0) / 2600, z };
+  homeT = -1;
+}
+function updateRide(dt) {
+  ride.t += dt;
+  const u = Math.min(1, ride.t / ride.dur);
+  const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+  const prev = cageY;
+  cageY = ride.y0 + (ride.y1 - ride.y0) * e;
+  wheelAngle += (cageY - prev) * 0.08;
+  P.x = SHAFT_CX - P.w / 2; P.y = cageY - P.h - 1; P.vx = P.vy = 0; P.stepOff = 0;
+  if (Math.random() < Math.abs(cageY - prev) * 0.02) spawnParticle(SHAFT_CX + (Math.random() < 0.5 ? -13 : 13), cageY - Math.random() * 24, [255, 220, 120], 0.4, 0.4);
+  if (u >= 1) {
+    elevStop = ride.z;
+    P.x = (SHAFT_X0 - 3) * CELL - P.w; P.y = ride.y1 - P.h - 0.5;
+    toast(`🛗 ${stopName(ride.z)} – ${Math.round((stopFloor(ride.z) - SURF) * 0.5)} m`);
+    ride = null;
+  }
+}
+function drawElevator(viewH) {
+  if (!ride) cageY = stopFloor(elevStop) * CELL;
+  const cx = SHAFT_CX, gy = SURF * CELL;
+  // Förderturm an der Oberfläche
+  if (gy - 110 < cam.y + viewH && gy > cam.y - 20) {
+    ctx.strokeStyle = '#6b4a2e'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(cx - 26, gy); ctx.lineTo(cx - 5, gy - 86); ctx.moveTo(cx + 26, gy); ctx.lineTo(cx + 5, gy - 86); ctx.stroke();
+    ctx.lineWidth = 2; ctx.strokeStyle = '#8a6440';
+    for (let k = 1; k < 4; k++) {
+      const yy = gy - k * 21, w = 26 - k * 5.2;
+      ctx.beginPath(); ctx.moveTo(cx - w, yy); ctx.lineTo(cx + w, yy); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx - w, yy); ctx.lineTo(cx + w - 5, yy + 21); ctx.moveTo(cx + w, yy); ctx.lineTo(cx - w + 5, yy + 21); ctx.stroke();
+    }
+    ctx.fillStyle = '#5a3a20'; ctx.fillRect(cx - 9, gy - 90, 18, 4);
+    // Seilrad
+    const wy = gy - 96;
+    ctx.strokeStyle = '#3a3d48'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(cx, wy, 10, 0, 7); ctx.stroke();
+    ctx.lineWidth = 1.2;
+    for (let k = 0; k < 4; k++) { const a = wheelAngle + k * Math.PI / 4; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * 10, wy + Math.sin(a) * 10); ctx.lineTo(cx - Math.cos(a) * 10, wy - Math.sin(a) * 10); ctx.stroke(); }
+    ctx.fillStyle = '#c4483c'; ctx.beginPath(); ctx.arc(cx, wy, 2.5, 0, 7); ctx.fill();
+    // Schild
+    ctx.fillStyle = '#e8c68a'; ctx.fillRect(cx - 50, gy - 30, 30, 10);
+    ctx.fillStyle = '#5a3418'; ctx.font = 'bold 6.5px Trebuchet MS'; ctx.textAlign = 'center'; ctx.fillText('AUFZUG', cx - 35, gy - 22.5);
+    ctx.fillStyle = '#7a5232'; ctx.fillRect(cx - 36, gy - 20, 2, 20);
+  }
+  // Seil
+  ctx.strokeStyle = '#2a2a30'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(cx, gy - 86); ctx.lineTo(cx, cageY - 26); ctx.stroke();
+  // Stationen (Schilder + Lampen)
+  ctx.textAlign = 'center';
+  for (let z = 2; z <= NZ; z++) {
+    const fy = stopFloor(z) * CELL;
+    if (fy < cam.y - 40 || fy > cam.y + viewH + 40) continue;
+    const sx = (SHAFT_X0 - 8) * CELL;
+    const unlocked = z <= (S.maxZone || 1);
+    ctx.fillStyle = '#7a5232'; ctx.fillRect(sx - 1, fy - 22, 2, 22);
+    ctx.fillStyle = unlocked ? '#e8c68a' : '#9a8a7a'; ctx.fillRect(sx - 26, fy - 32, 52, 11);
+    ctx.fillStyle = '#5a3418'; ctx.font = 'bold 6px Trebuchet MS'; ctx.fillText((unlocked ? '' : '🔒 ') + ZONES[z].name, sx, fy - 24.5);
+    const lx = (SHAFT_X0 - 3) * CELL;
+    ctx.strokeStyle = '#333'; ctx.beginPath(); ctx.moveTo(lx, fy - 36); ctx.lineTo(lx, fy - 30); ctx.stroke();
+    ctx.fillStyle = '#ffe08a'; ctx.beginPath(); ctx.arc(lx, fy - 28, 2.2, 0, 7); ctx.fill();
+  }
+  // Korb (Rückseite)
+  ctx.fillStyle = 'rgba(30,30,36,0.85)'; ctx.fillRect(cx - 13, cageY - 26, 26, 26);
+  if (nearElevator() >= 0 && !menuOpen() && !ride) {
+    const fy = stopFloor(nearElevator()) * CELL, bx = (SHAFT_X0 - 4) * CELL;
+    const by = fy - 44 + Math.sin(time * 4) * 2;
+    ctx.fillStyle = 'rgba(40,26,30,0.85)'; roundRect(bx - 24, by - 9, 48, 13, 4); ctx.fill();
+    ctx.fillStyle = '#ffd77a'; ctx.font = 'bold 8px Trebuchet MS'; ctx.fillText('[E] Aufzug', bx, by);
+  }
+}
+function drawCageFront() {
+  const cx = SHAFT_CX;
+  ctx.strokeStyle = '#c9a040'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(cx - 13, cageY - 26, 26, 26);
+  ctx.lineWidth = 0.8; ctx.strokeStyle = 'rgba(201,160,64,0.8)';
+  for (let k = 1; k < 5; k++) { const x = cx - 13 + k * 5.2; ctx.beginPath(); ctx.moveTo(x, cageY - 26); ctx.lineTo(x, cageY); ctx.stroke(); }
+  ctx.fillStyle = '#8a6a30'; ctx.fillRect(cx - 14, cageY - 28, 28, 3); ctx.fillRect(cx - 14, cageY - 1, 28, 3);
+}
+
 // ---------- Hauptschleife ----------
 let last = performance.now(), saveTimer = 0;
 function frame(now) {
   let dt = Math.min(0.05, (now - last) / 1000); last = now;
   time += dt;
-  if (!shopOpen) {
+  if (ride) updateRide(dt);
+  else if (!menuOpen()) {
     updatePlayer(dt);
     updateDig(dt);
     updateTraps(dt);
     updateHealth(dt);
   }
+  updateMapTimer();
   updateHpHUD();
   updateHome(dt);
   updateParticles(dt);
@@ -1499,7 +1717,7 @@ function frame(now) {
   // Kamera
   const viewW = canvas.width / scale, viewH = canvas.height / scale;
   const tx = P.x + P.w / 2 - viewW / 2, ty = P.y + P.h / 2 - viewH / 2;
-  const k = 1 - Math.pow(0.0025, dt);
+  const k = ride ? 1 - Math.pow(1e-9, dt) : 1 - Math.pow(0.0025, dt);
   cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
   if (W * CELL > viewW) cam.x = Math.max(0, Math.min(W * CELL - viewW, cam.x));
   else cam.x = (W * CELL - viewW) / 2;
@@ -1516,12 +1734,13 @@ function frame(now) {
 function start() {
   resize();
   const sv = load();
-  if (sv && sv.seed) seed = sv.seed; else seed = (Math.random() * 1e9) | 0;
-  generateWorld();
-  buildFoundation();
-  generateTraps();
+  const expired = !sv || !sv.S || !sv.S.mapStart || Date.now() - sv.S.mapStart >= MAP_RESET_MS;
+  if (sv && sv.seed && !expired) seed = sv.seed; else seed = (Math.random() * 1e9) | 0;
+  buildMap();
   if (sv) {
     Object.assign(S, sv.S);
+    if (!S.maxZone) S.maxZone = zoneForDepthCells(SURF + S.maxDepth * 2);
+    if (expired) { sv.dug = null; S.trapsDone = []; S.mapStart = Date.now(); sv.px = -1; }
     if (!Array.isArray(S.trapsDone)) S.trapsDone = [];
     if (sv.dug) {
       unb64(sv.dug, dug);
@@ -1534,8 +1753,10 @@ function start() {
     spikes = spikes.filter(s => solidCell(s.cx, s.cy + 1) && !solidCell(s.cx, s.cy));
     S.hp = Math.min(S.hp || maxHp(), maxHp());
     P.x = sv.px; P.y = sv.py;
-    if (collides(P.x, P.y, P.w, P.h)) spawnAtHut();
+    if (sv.px < 0 || collides(P.x, P.y, P.w, P.h)) spawnAtHut();
+    if (expired && sv.S.mapStart) setTimeout(() => banner('Die Mine hat sich neu geformt!', 'Neue Gänge, neue Erze – deine Ausrüstung bleibt.'), 400);
   } else {
+    S.mapStart = Date.now();
     spawnAtHut();
     setTimeout(() => banner('Willkommen, Minenarbeiter!', 'Grab dich in die Tiefe und verkauf deine Erze im Laden.'), 400);
   }
