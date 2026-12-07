@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Minenarbeiter</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div class="panel">
+    <div class="row money"><span class="coin"></span><span id="money">0</span></div>
+    <div class="row">
+      <span class="label">Tasche</span>
+      <div class="bar"><div id="bagfill"></div></div>
+      <span id="bagtext">0/25</span>
+    </div>
+    <div class="row small"><span class="label">Tiefe</span><span id="depth">0 m</span></div>
+    <div class="row small"><span class="label">Zone</span><span id="zone">Oberfläche</span></div>
+    <div class="row small"><span class="label">Werkzeug</span><span id="pickname"></span></div>
+    <div id="invlist"></div>
+  </div>
+</div>
+
+<div id="help">
+  <b>A / D</b> laufen · <b>W / Leertaste</b> springen &amp; an Wänden klettern<br>
+  <b>Maus halten</b> graben (Richtung Cursor) · <b>E</b> Laden · <b>H</b> Heimkehr
+</div>
+
+<div id="banner"></div>
+<div id="toast"></div>
+<div id="channel"><div id="channelfill"></div><span>Heimkehr…</span></div>
+
+<div id="shop" class="hidden">
+  <div class="shopbox">
+    <div class="shophead">
+      <h1>⛏️ Bergmanns Laden</h1>
+      <button id="closeShop" title="Schließen (Esc)">✕</button>
+    </div>
+    <div class="shopmoney">Guthaben: <span class="coin"></span><b id="shopMoney">0</b></div>
+    <div class="shopgrid">
+      <section>
+        <h2>Erze verkaufen</h2>
+        <div id="sellList"></div>
+        <button id="sellAll" class="big">Alles verkaufen</button>
+      </section>
+      <section>
+        <h2>Ausrüstung</h2>
+        <div id="upgrades"></div>
+      </section>
+    </div>
+    <div class="shopfoot">
+      <button id="resetGame" class="danger">Neues Spiel</button>
+    </div>
+  </div>
+</div>
+
+<div id="loading">Welt wird gegraben…</div>
+
+<script src="game.js"></script>
+</body>
+</html>
