@@ -530,7 +530,8 @@ const keys = {};
 const mouse = { x: 0, y: 0, down: false };
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
-  if (k === 'escape') { closeShop(); closeElevator(); return; }
+  if (k === 'escape') { closeShop(); closeElevator(); if (cheatOpen) toggleCheat(); return; }
+  if (k === 'l' && !e.repeat && !(e.target && e.target.tagName === 'SELECT')) { toggleCheat(); return; }
   if (elevOpen) { if (k === 'e') closeElevator(); return; }
   if (shopOpen) { if (k === 'e') closeShop(); return; }
   if (ride) return;
@@ -565,6 +566,14 @@ function collides(x, y, w, h) {
 }
 
 function updatePlayer(dt) {
+  if (CHEAT.fly) {
+    const sp = 260;
+    const hx = ((keys['d'] || keys['arrowright']) ? 1 : 0) - ((keys['a'] || keys['arrowleft']) ? 1 : 0);
+    const vy = ((keys['s'] || keys['arrowdown']) ? 1 : 0) - ((keys['w'] || keys[' '] || keys['arrowup']) ? 1 : 0);
+    P.x = Math.max(0, Math.min(W * CELL - P.w, P.x + hx * sp * dt)); P.y = Math.max(-60, Math.min(H * CELL - P.h, P.y + vy * sp * dt));
+    P.vx = P.vy = 0; if (hx) P.face = hx; P.onGround = false;
+    return;
+  }
   const boots = BOOTS[S.boots].speed;
   const left = keys['a'] || keys['arrowleft'], right = keys['d'] || keys['arrowright'];
   const up = keys['w'] || keys[' '] || keys['arrowup'];
@@ -660,6 +669,7 @@ function updateDig(dt) {
   const key = hit.cy * W + hit.cx;
   if (key !== dig.key) { dig.key = key; dig.progress = 0; }
   dig.need = (0.22 + 0.13 * tier) / (pick.speed * (1 + 0.4 * (pick.tier - tier)));
+  if (CHEAT.fastDig) dig.need = 0.02;
   dig.progress += dt;
   P.swing += dt * (10 + pick.speed * 3);
   dig.dust -= dt;
@@ -839,6 +849,7 @@ function updateTraps(dt) {
 
 // ---------- Leben ----------
 function hurt(dmg, sx, sy, reason) {
+  if (CHEAT.god) return;
   if (P.invuln > 0 || S.hp <= 0) return;
   dmg = Math.max(1, Math.round(dmg));
   S.hp -= dmg; P.invuln = 0.9; P.lastHurt = time; hurtFlash = 0.5;
@@ -850,6 +861,7 @@ function hurt(dmg, sx, sy, reason) {
   if (S.hp <= 0) die(reason);
 }
 function hurtDot(dmg, reason) {
+  if (CHEAT.god) return;
   if (S.hp <= 0) return;
   S.hp -= dmg; P.lastHurt = time; hurtFlash = Math.max(hurtFlash, 0.25); dotAcc += dmg;
   if (dotAcc >= 5) { floatText(P.x + P.w / 2, P.y - 4, `-${Math.round(dotAcc)}`, '#9be36a'); dotAcc = 0; }
@@ -1690,6 +1702,91 @@ function drawCageFront() {
   for (let k = 1; k < 5; k++) { const x = cx - 13 + k * 5.2; ctx.beginPath(); ctx.moveTo(x, cageY - 26); ctx.lineTo(x, cageY); ctx.stroke(); }
   ctx.fillStyle = '#8a6a30'; ctx.fillRect(cx - 14, cageY - 28, 28, 3); ctx.fillRect(cx - 14, cageY - 1, 28, 3);
 }
+
+// ---------- Cheat-Modus (Taste L) ----------
+const CHEAT = { god: false, fastDig: false, fly: false };
+let cheatOpen = false;
+function toggleCheat() {
+  cheatOpen = !cheatOpen;
+  document.getElementById('cheat').classList.toggle('hidden', !cheatOpen);
+  if (cheatOpen) renderCheat();
+}
+function renderCheat() {
+  const zones = STOPS.map(z => `<option value="${z}">${stopName(z)}</option>`).join('');
+  document.getElementById('cheatBody').innerHTML = `
+    <div class="cgroup"><b>Geld</b>
+      <button data-c="money1">+1.000</button><button data-c="money2">+100.000</button><button data-c="money3">+10 Mio.</button>
+    </div>
+    <div class="cgroup"><b>Ausrüstung</b>
+      <button data-c="maxall">Alles max</button><button data-c="minall">Alles Start</button>
+      <button data-c="toolup">Werkzeug +1</button><button data-c="tooldown">Werkzeug −1</button>
+    </div>
+    <div class="cgroup"><b>Tasche</b>
+      <button data-c="fill">Mit Erzen füllen</button><button data-c="empty">Leeren</button>
+    </div>
+    <div class="cgroup"><b>Schalter</b>
+      <label><input type="checkbox" data-t="god" ${CHEAT.god ? 'checked' : ''}> Unverwundbar</label>
+      <label><input type="checkbox" data-t="fastDig" ${CHEAT.fastDig ? 'checked' : ''}> Blitz-Graben</label>
+      <label><input type="checkbox" data-t="fly" ${CHEAT.fly ? 'checked' : ''}> Fliegen (W/S, durch Wände)</label>
+    </div>
+    <div class="cgroup"><b>Teleport</b>
+      <select id="cheatZone">${zones}</select><button data-c="tp">Hin!</button><button data-c="unlock">Alle Stationen frei</button>
+    </div>
+    <div class="cgroup"><b>Fallen testen</b>
+      <button data-c="t1">Giftgas</button><button data-c="t2">Steinschlag</button><button data-c="t3">Sprengfalle</button>
+      <button data-c="heal">Heilen</button>
+    </div>
+    <div class="cgroup"><b>Mine</b>
+      <button data-c="reset10">Reset in 10 s</button><button data-c="resetnow">Jetzt neu formen</button>
+    </div>`;
+  document.querySelectorAll('#cheatBody button[data-c]').forEach(b => b.onclick = () => { cheatAction(b.dataset.c); b.blur(); });
+  document.querySelectorAll('#cheatBody input[data-t]').forEach(c => c.onchange = () => { CHEAT[c.dataset.t] = c.checked; c.blur(); });
+}
+function cheatAction(c) {
+  const pz = Math.max(1, curZone || 1);
+  switch (c) {
+    case 'money1': S.money += 1000; break;
+    case 'money2': S.money += 100000; break;
+    case 'money3': S.money += 10000000; break;
+    case 'maxall': for (const k of UPGRADE_CATS) S[k.key] = k.list.length - 1; S.hp = maxHp(); S.potions = POTION.max; break;
+    case 'minall': for (const k of UPGRADE_CATS) S[k.key] = 0; S.hp = maxHp(); break;
+    case 'toolup': S.pick = Math.min(PICKS.length - 1, S.pick + 1); break;
+    case 'tooldown': S.pick = Math.max(0, S.pick - 1); break;
+    case 'fill': {
+      const cap = BAGS[S.bag].cap; const ids = ORE_IDS.filter(id => ORES[id].zone === pz);
+      while (invCount() < cap) { const id = ids[Math.random() < 0.6 ? 0 : 1]; S.inv[id] = (S.inv[id] || 0) + 1; }
+      break;
+    }
+    case 'empty': S.inv = {}; break;
+    case 'tp': {
+      const z = +document.getElementById('cheatZone').value;
+      ride = null; homeT = -1; elevStop = z;
+      P.x = (SHAFT_X0 - 3) * CELL - P.w; P.y = stopFloor(z) * CELL - P.h - 0.5; P.vx = P.vy = 0;
+      cam.y = P.y - canvas.height / scale / 2;
+      break;
+    }
+    case 'unlock': S.maxZone = NZ; break;
+    case 't1': case 't2': case 't3': {
+      const dir = P.face || 1;
+      triggerTrap(+c[1], P.x + P.w / 2 + dir * 25, P.y + 2, pz);
+      break;
+    }
+    case 'heal': S.hp = maxHp(); break;
+    case 'reset10': S.mapStart = Date.now() - MAP_RESET_MS + 10000; mapWarn = 1; break;
+    case 'resetnow': resetMap(); break;
+  }
+  updateHUD(); if (shopOpen) renderShop(); save();
+}
+
+// ---------- Alles zurücksetzen ----------
+function resetEverything() {
+  if (!confirm('Wirklich ALLES zurücksetzen?\n\nGeld, Ausrüstung, Erze, Aufzug-Stationen und die Mine werden gelöscht. Das kann man nicht rückgängig machen.')) return;
+  removeEventListener('beforeunload', save);
+  localStorage.removeItem(SAVE_KEY);
+  location.reload();
+}
+document.getElementById('resetAll').onclick = e => { e.currentTarget.blur(); resetEverything(); };
+document.getElementById('closeCheat').onclick = toggleCheat;
 
 // ---------- Hauptschleife ----------
 let last = performance.now(), saveTimer = 0;

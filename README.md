@@ -13,6 +13,9 @@ um noch härteres Gestein zu durchbrechen.
 - **E**: Laden öffnen (an der Hütte)
 - **H**: Heimkehr zur Oberfläche
 - **Q**: Heiltrank trinken
+- **L**: Cheat-Modus zum Testen (Geld, Ausrüstung, Teleport, Fallen, Fliegen …)
+
+Unten rechts gibt es den Knopf **„Alles zurücksetzen“**, der den kompletten Spielstand löscht.
 
 ## Zonen
 | Zone | benötigt | Erze |
